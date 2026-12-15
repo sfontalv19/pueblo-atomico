@@ -1,0 +1,111 @@
+// Esquema de datos de Pueblo Atómico.
+// Docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+/// Jugador/a. Cada usuario tiene su propio pueblo.
+model User {
+  id        String   @id @default(cuid())
+  email     String   @unique
+  name      String?
+  /// Zona horaria IANA (p. ej. "America/Bogota"). Define qué "día" es para el usuario
+  /// al registrar un HabitLog y al evaluar "no fallar dos veces".
+  timezone  String   @default("UTC")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  habits Habit[]
+}
+
+/// Un hábito, definido con las ideas de Hábitos Atómicos.
+model Habit {
+  id     String @id @default(cuid())
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  /// Nombre corto del hábito, p. ej. "Leer".
+  name             String
+  /// Identidad que refuerza: completa la frase "Soy una persona que...".
+  identity         String
+  /// Regla de los 2 minutos: versión mínima, p. ej. "Leer una página".
+  twoMinuteVersion String
+
+  /// Intención de implementación (1.ª ley: hacerlo obvio).
+  /// "Haré [hábito] a las [implementationTime] en [implementationLocation]".
+  implementationTime     String?
+  implementationLocation String?
+
+  /// Apilar hábitos: "Después de [ancla], haré [este hábito]".
+  /// El ancla puede ser otro hábito del pueblo...
+  anchorHabitId String?
+  anchorHabit   Habit?  @relation("HabitStack", fields: [anchorHabitId], references: [id], onDelete: SetNull)
+  stackedHabits Habit[] @relation("HabitStack")
+  /// ...o una rutina que no se registra en la app, p. ej. "servirme el café".
+  anchorRoutine String?
+
+  /// Soft delete: los hábitos archivados conservan su historial y su edificio.
+  archivedAt DateTime?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  logs     HabitLog[]
+  building Building?
+
+  @@index([userId])
+  @@index([anchorHabitId])
+}
+
+/// Registro diario de un hábito. Como máximo uno por hábito y día.
+model HabitLog {
+  id      String @id @default(cuid())
+  habitId String
+  habit   Habit  @relation(fields: [habitId], references: [id], onDelete: Cascade)
+
+  /// Día local del usuario (sin hora), calculado con User.timezone.
+  date                 DateTime @db.Date
+  completed            Boolean  @default(true)
+  /// true si ese día se hizo solo la versión de 2 minutos (también cuenta como completado).
+  usedTwoMinuteVersion Boolean  @default(false)
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+
+  @@unique([habitId, date])
+}
+
+/// Tipo de edificio que representa un hábito en el pueblo (solo estético).
+enum BuildingKind {
+  HOUSE
+  FARM
+  LIBRARY
+  GYM
+  WORKSHOP
+  TEMPLE
+  TOWER
+}
+
+/// Edificio del pueblo asociado a un hábito (relación 1:1).
+/// Sube de nivel a medida que se acumulan "votos" (logs completados) por la identidad.
+model Building {
+  id      String @id @default(cuid())
+  habitId String @unique
+  habit   Habit  @relation(fields: [habitId], references: [id], onDelete: Cascade)
+
+  kind  BuildingKind @default(HOUSE)
+  /// 0 = solar vacío. Sube según las reglas de progresión del dominio.
+  level Int          @default(0)
+  /// Votos acumulados hacia el siguiente nivel.
+  xp    Int          @default(0)
+  /// Posición en la cuadrícula del pueblo (tiles).
+  x     Int          @default(0)
+  y     Int          @default(0)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
